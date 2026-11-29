@@ -1,0 +1,9 @@
+{
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "viem": "^2.58.8"
+  },
+  "scripts": {
+    "build:lifecycle": "esbuild src/lifecycle.js --bundle --format=iife --target=es2020 --outfile=lifecycle.js --minify"
+  }
+}

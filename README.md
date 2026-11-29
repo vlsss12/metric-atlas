@@ -4,7 +4,7 @@
 
 [Open the live site](https://metric-atlas-xyz.vercel.app/) · [Read the community guide](COMMUNITY_GUIDE.md) · [Download the team brief (PDF)](docs/Metric-Atlas-Team-Brief.pdf) · [View the community post on X](https://x.com/vlsss12/status/2121527705283826013)
 
-Metric Atlas is an independent, read-only community project. It brings five workflows into one interface:
+Metric Atlas is an independent, read-only community project. It brings six workflows into one interface:
 
 | Workflow | What it does |
 | --- | --- |
@@ -12,6 +12,7 @@ Metric Atlas is an independent, read-only community project. It brings five work
 | **Sentinel** | Watches selected pools in the browser and records differences between successful refresh snapshots, including tier, admin, price provider, safeguards, pause state, and fee shares. |
 | **Mission Control** | Tracks reported provider issues, paused pools, and removals returned by Metric's separate excluded-pool query. Each observation includes evidence, timestamps, a next step, and a local acknowledgement control. |
 | **Flight Recorder** | Shows live metadata changes from successful one-minute checks while the tab is open, alongside a separate public archive from a background collector. Search the timeline, inspect evidence, and export a JSON record. |
+| **Pool Lifecycle Observatory** | Reads the Metric v1 factory registries on three supported chains and compares them with a complete public API response. A selected normally listed pool gets a read-only quote probe. Missing, excluded, and failed-source states remain distinct. |
 | **Market OS** | Checks a proposed pool configuration against six documented baseline conditions plus Metric’s new price-reference policy, and illustrates a stale-quote price-shock scenario. |
 
 ## What you can do
@@ -54,6 +55,9 @@ Open [http://localhost:8765](http://localhost:8765). A network connection is nee
 | --- | --- |
 | `index.html` | Accessible interface and five main views |
 | `styles.css` | Responsive dark and gold design, glass panels, motion, and reduced-motion support |
+| `lifecycle.css` | Responsive Lifecycle layout and evidence state colors |
+| `lifecycle.js` | Bundled onchain registry, API comparison, and selected-pool quote probe |
+| `src/lifecycle.js` | Readable source for the lifecycle bundle |
 | `flight.css` | Flight Recorder timeline and evidence panel design |
 | `app.js` | API pagination, rendering, watch snapshots, and Market OS checks |
 | `mission.js` | Evidence-based pool condition detection, reconciliation, and local history |
@@ -82,3 +86,9 @@ Metric Atlas is not affiliated with or endorsed by Metric. Metric names, data, a
 ## Pool price-reference policy (effective 26 November 2026)
 
 Metric announced that, starting 26 November 2026 at 17:00 (time zone unspecified in the announcement), pool operators must not reference other Metric pools or other operators’ custom price feeds. Standard public oracles such as Pyth and Chainlink are unaffected. Metric says non-compliant pools will be delisted from its API and routing, while withdrawals remain possible. Market OS now asks for the proposed reference source and flags the two prohibited dependencies. This is a self-reported planning check, not verification of an actual feed graph. A pool absent from both API responses remains unconfirmed; Atlas never attributes the cause to this policy without direct evidence.
+
+## Pool Lifecycle Observatory
+
+The Lifecycle view reads the Metric v1 factory’s `nextPoolIdx` and `idxToPool` through Multicall3 on Ethereum, BNB Chain, and Robinhood Chain. It checks the latest factory count once per minute while the page is open and caches a fully validated registry in the visitor’s browser, incrementally reading newly created indexes on later checks. A first visit may take longer. The view combines that registry with the last successful complete Metric metadata refresh (normal and excluded responses). Only a selected normally listed pool receives a read-only `bid_ask/batch` quote probe. Each source has its own observation time and failure state. API absence, an excluded response, a failed RPC, and a missing usable quote have distinct labels; none proves a policy violation or successful execution. No wallet connection or transaction is used.
+
+The bundled `lifecycle.js` is committed for static hosting. To rebuild it from `src/lifecycle.js`, run `npm ci && npm run build:lifecycle`. Source contracts and helpers: [Metric pool contracts](https://github.com/Metricxyz/pool-contracts), [Metric SDK](https://github.com/Metricxyz/sdk).

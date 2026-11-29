@@ -1,0 +1,45 @@
+/* Pool Lifecycle Observatory — evidence-led, responsive and accessible. */
+#lifecycle{padding-bottom:24px}
+.lifecycle-heading{align-items:end;margin-top:36px}
+.lifecycle-heading h2{font-size:clamp(27px,2.6vw,36px);letter-spacing:-.045em}
+.lifecycle-heading p{font-size:14px;max-width:740px;line-height:1.6}
+.lifecycle-status{border:1px solid #6b5635;border-radius:12px;padding:13px 16px;background:linear-gradient(100deg,#2b2115cc,#17130fcc);color:#d9cab2;font:13px/1.5 'DM Mono',monospace;overflow-wrap:anywhere;margin-bottom:16px}
+.lifecycle-status[data-state="ready"]{border-color:#526c4d;color:#bde3b9}
+.lifecycle-status[data-state="warning"]{border-color:#9a6848;color:#f5c399}
+.lifecycle-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.lifecycle-metrics article,.lifecycle-list-panel,.lifecycle-detail{border:1px solid rgba(244,200,112,.25);border-radius:16px;background:linear-gradient(145deg,rgba(255,246,217,.095),rgba(33,25,17,.76) 55%,rgba(255,250,230,.035));box-shadow:inset 0 1px 0 rgba(255,248,223,.1),0 14px 35px rgba(0,0,0,.16);backdrop-filter:blur(18px)}
+.lifecycle-metrics article{padding:20px;min-height:126px}
+.lifecycle-metrics article span,.lifecycle-metrics article small{display:block;font:12px/1.45 'DM Mono',monospace;color:#b4a58d}
+.lifecycle-metrics article strong{display:block;margin:13px 0 5px;font-size:29px;line-height:1;color:#f4ead2;letter-spacing:-.04em}
+.lifecycle-metrics article:first-child strong{color:#f5cd73}.lifecycle-metrics article:nth-child(3) strong{color:#edb986}
+.lifecycle-workspace{display:grid;grid-template-columns:minmax(0,44fr) minmax(0,56fr);gap:16px;align-items:start}
+.lifecycle-list-panel,.lifecycle-detail{min-width:0;overflow:hidden}
+.lifecycle-list-panel{padding:22px}.lifecycle-detail{padding:25px}
+.lifecycle-panel-head{display:flex;justify-content:space-between;align-items:end;gap:12px;margin-bottom:17px}
+.lifecycle-panel-head h3,.lifecycle-detail-head h3{margin:7px 0 0;font-size:21px;letter-spacing:-.03em}
+.lifecycle-panel-head>span{font:12px 'DM Mono',monospace;color:#ad9f89;text-align:right}
+.lifecycle-filters{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:16px}
+.lifecycle-filters input{grid-column:1/-1}.lifecycle-filters input,.lifecycle-filters select{width:100%;font-size:14px;min-height:43px}
+.lifecycle-rows{display:grid;gap:7px;max-height:705px;overflow:auto;scrollbar-color:#806037 transparent;padding-right:3px}
+.lifecycle-row{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;padding:14px;border:1px solid rgba(245,205,120,.17);border-radius:10px;background:rgba(14,12,9,.45);color:#f4ecd9;transition:border-color .15s,background .15s}
+.lifecycle-row:hover{border-color:#b28749;background:#3a2b1a99}.lifecycle-row.selected{border-color:#e1ae58;background:#3a2c1b;box-shadow:inset 3px 0 #f7ca6e}
+.lifecycle-row:focus-visible,.lifecycle-pager button:focus-visible,.lifecycle-heading button:focus-visible{outline:2px solid #ffda83;outline-offset:2px}
+.lifecycle-row-main{min-width:0}.lifecycle-row-main strong{display:block;font-size:15px;overflow-wrap:anywhere}.lifecycle-row-main small{display:block;margin-top:5px;color:#b0a18b;font:12px/1.45 'DM Mono',monospace;overflow-wrap:anywhere}
+.lifecycle-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:999px;padding:6px 9px;max-width:170px;text-align:center;font:11px/1.35 'DM Mono',monospace;border:1px solid #6d604c;color:#c6bbab;background:#2a251e}
+.lifecycle-badge.listed{border-color:#53765a;color:#bbdfbc;background:#243429}.lifecycle-badge.excluded{border-color:#94635f;color:#f2bbb6;background:#402a29}.lifecycle-badge.factory-only{border-color:#a57747;color:#f6c58e;background:#3c2e20}.lifecycle-badge.api-only,.lifecycle-badge.api-unknown{border-color:#625e59;color:#b8b1a8;background:#262422}
+.lifecycle-pager{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-top:15px;color:#b4a58d;font:12px 'DM Mono',monospace}
+.lifecycle-pager .outline{padding:8px 10px}.lifecycle-pager button:disabled{opacity:.38;cursor:default}
+.lifecycle-detail-head{display:flex;justify-content:space-between;gap:15px;align-items:start;border-bottom:1px solid #594631;padding-bottom:19px;margin-bottom:20px}
+.lifecycle-detail-head h3{font-size:24px}.lifecycle-detail-head p{font:12px/1.45 'DM Mono',monospace;color:#ac9d85;overflow-wrap:anywhere;margin:7px 0 0}
+.lifecycle-steps{position:relative;list-style:none;margin:0;padding:0 0 0 21px}
+.lifecycle-steps::before{content:"";position:absolute;top:16px;bottom:22px;left:8px;width:1px;background:#765834}
+.lifecycle-steps li{position:relative;display:flex;justify-content:space-between;align-items:start;gap:14px;padding:0 0 25px}
+.lifecycle-steps li:last-child{padding-bottom:8px}.lifecycle-steps li::before{content:"";position:absolute;top:7px;left:-20px;width:16px;height:16px;border-radius:50%;background:#756e65;border:3px solid #241c13;box-sizing:border-box}
+.lifecycle-steps li.good::before{background:#9ad4a0}.lifecycle-steps li.attention::before{background:#f0bb78}
+.lifecycle-steps li>div{min-width:0}.lifecycle-steps strong{display:block;font-size:15px}.lifecycle-steps span{display:block;margin-top:5px;color:#b8ab98;font-size:13px;line-height:1.55;overflow-wrap:anywhere}.lifecycle-steps b{flex:none;max-width:40%;color:#e8c37d;text-align:right;font:12px/1.5 'DM Mono',monospace;overflow-wrap:anywhere}
+.lifecycle-evidence-links{display:flex;flex-wrap:wrap;gap:8px;padding-top:18px;border-top:1px solid #594631}.lifecycle-evidence-links a{border:1px solid #745a35;border-radius:7px;padding:8px 10px;color:#f5cf7d;font-size:12px}.lifecycle-evidence-links a:hover{background:#49351f}
+.lifecycle-detail-note{color:#aa9e8b;font-size:12px;line-height:1.6;margin:19px 0 0}
+.lifecycle-method{margin-top:17px;padding:17px 20px;border:1px solid #584329;border-radius:12px;background:#211910a8}.lifecycle-method strong{font-size:14px;color:#f0cc85}.lifecycle-method p{margin:7px 0 0;font-size:13px;color:#c4b7a2;line-height:1.65}
+@media(max-width:1050px){.lifecycle-workspace{grid-template-columns:1fr}.lifecycle-rows{max-height:360px}}
+@media(max-width:850px){.topbar nav{overflow-x:auto;justify-content:flex-start;scrollbar-width:thin}.topbar nav .nav{flex:none}.lifecycle-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.lifecycle-metrics{gap:8px}.lifecycle-metrics article{padding:14px;min-height:110px}.lifecycle-metrics article strong{font-size:23px}.lifecycle-metrics article span,.lifecycle-metrics article small{font-size:10px}.lifecycle-list-panel,.lifecycle-detail{padding:16px}.lifecycle-detail-head{flex-direction:column}.lifecycle-steps li{flex-direction:column;gap:5px}.lifecycle-steps b{max-width:100%;text-align:left}.lifecycle-row{align-items:start}.lifecycle-badge{max-width:125px;font-size:10px}}
