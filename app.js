@@ -4,10 +4,20 @@ const WATCH_KEY = 'metric-command-center:watches:v1';
 const SNAP_KEY = 'metric-command-center:snapshots:v1';
 const LOG_KEY = 'metric-command-center:changes:v1';
 const $ = id => document.getElementById(id);
-const state = { pools: [], watches: read(WATCH_KEY, []), snapshots: read(SNAP_KEY, {}), changes: read(LOG_KEY, []), lastUpdate: null, busy: false, page: 1 };
+const state = { pools: [], watches: savedWatches(), snapshots: read(SNAP_KEY, {}), changes: savedChanges(), lastUpdate: null, busy: false, page: 1 };
 
 function read(key, fallback) { try { const value=JSON.parse(localStorage.getItem(key)); if(Array.isArray(fallback))return Array.isArray(value)?value:fallback; if(fallback&&typeof fallback==='object')return value&&typeof value==='object'&&!Array.isArray(value)?value:fallback; return value??fallback; } catch { return fallback; } }
 function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} }
+function savedWatches() {
+  const seen=new Set();
+  return read(WATCH_KEY,[]).filter(w=>{
+    if(!w||typeof w!=='object'||!Number.isInteger(+w.chainId)||!/^0x[0-9a-fA-F]{40}$/.test(w.address||''))return false;
+    const id=String(w.chainId)+':'+w.address.toLowerCase();
+    if(w.id!==id||seen.has(id))return false;
+    seen.add(id);return true;
+  });
+}
+function savedChanges() { return read(LOG_KEY,[]).filter(c=>c&&typeof c==='object'&&typeof c.id==='string'&&typeof c.field==='string'&&typeof c.at==='string'&&Number.isFinite(Date.parse(c.at))); }
 function fmt(n) { if (n==null||!Number.isFinite(+n)) return '—'; const x = +n; return x >= 1e9 ? '$' + (x / 1e9).toFixed(2) + 'B' : x >= 1e6 ? '$' + (x / 1e6).toFixed(2) + 'M' : x >= 1e3 ? '$' + (x / 1e3).toFixed(1) + 'K' : '$' + x.toFixed(0); }
 function num(n) { return n!=null&&Number.isFinite(+n) ? new Intl.NumberFormat('en-US').format(+n) : '—'; }
 function pctBps(n) { return n!=null&&Number.isFinite(+n) ? ((+n) / 100).toFixed(1) + '%' : '—'; }
@@ -27,30 +37,36 @@ async function getJson(url) { const res=await fetch(url,{cache:'no-store',header
 async function getPoolPass(query) {
   const base=API+'?count=500&include24h=true&'+query;
   const pages=[];
-  let offset=0,total=0;
+  let offset=0,total=null;
   for(let i=0;i<100;i++){
     const page=await getJson(base+'&offset='+offset);
     if(!Array.isArray(page.data))throw new Error('Metric returned an invalid pool page');
+    const pageTotal=Number(page.total);
+    if(!Number.isSafeInteger(pageTotal)||pageTotal<0||total!==null&&pageTotal!==total)throw new Error('Pool count changed during loading');
+    total=pageTotal;
     pages.push(page);
-    total=Number(page.total)||page.data.length;
     if(page.nextOffset==null)return {data:pages.flatMap(result=>result.data),total};
     const next=Number(page.nextOffset);
-    if(!Number.isFinite(next)||next<=offset)throw new Error('Metric returned an invalid pool cursor');
+    if(!Number.isSafeInteger(next)||next<=offset||!page.data.length)throw new Error('Metric returned an invalid pool cursor');
     offset=next;
   }
   throw new Error('Metric returned too many pool pages');
 }
 async function getAllPools(query,alternateQuery) {
-  const pools=new Map();
-  let expected=0;
+  // A pool must come from one complete pass. Combining pages from separate
+  // passes can retain a pool that vanished between requests.
+  let lastError=null;
   for(const sort of [query,alternateQuery,query]){
-    const pass=await getPoolPass(sort);
-    expected=pass.total;
-    for(const pool of pass.data)pools.set(key(pool),pool);
-    if(pools.size>=expected)break;
+    try {
+      const pass=await getPoolPass(sort);
+      const pools=new Map(pass.data.map(pool=>[key(pool),pool]));
+      if(pools.size===pass.total&&pass.data.length===pass.total)return [...pools.values()];
+      lastError=new Error('Pool pages changed during loading; the complete list will be retried');
+    } catch(error) {
+      lastError=error;
+    }
   }
-  if(pools.size<expected)throw new Error('Pool pages changed during loading; the complete list will be retried');
-  return [...pools.values()];
+  throw lastError||new Error('A complete pool list could not be loaded');
 }
 async function refresh() {
   if(state.busy)return; state.busy=true; document.querySelector('.live').dataset.status='loading'; $('liveLabel').textContent=state.lastUpdate?'REFRESHING':'CONNECTING'; $('error').hidden=true;

@@ -252,7 +252,7 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem';
     render();
     const selectedRow=rows().find(row=>row.id===state.selected);
     if (!selectedRow || status(selectedRow)!=='listed') {state.quoteSerial++;state.quote=null;render();}
-    else if (!state.quote || state.quote.key!==state.selected || !state.quote.checkedAt || Date.now()-Date.parse(state.quote.checkedAt)>=CHECK_MS) probeQuote();
+    else probeQuote();
   });
   window.addEventListener('metric:pools-error',()=>{state.apiError=true;state.quoteSerial++;state.quote=null;render();});
   $('lifecycleSearch').addEventListener('input',()=>{state.page=1;state.userSelected=false;render();probeQuote();});

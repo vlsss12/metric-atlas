@@ -140,7 +140,7 @@
     els.flightTimeline.innerHTML=rows.slice(0,visible).map(event=>`<button class="flight-event ${event.id===selectedId?'selected':''}" type="button" data-flight-id="${escape(event.id)}"><span class="flight-event-rail"><i></i></span><span class="flight-event-body"><span class="flight-event-meta">${escape(dateTime(event.observedAt))}<span class="flight-event-tag ${escape(event.severity)} ${event.local?'live':''}">${escape(event.local?(event.severity==='attention'?'LIVE · CHECK':'LIVE'):event.severity==='attention'?'CHECK':event.severity==='unconfirmed'?'VERIFY':'CHANGE')}</span></span><strong>${escape(event.title)}</strong><span class="flight-event-pool">${escape(event.pair)} <span>· ${escape(event.chain)} · ${escape(event.address ? `${event.address.slice(0,6)}…${event.address.slice(-4)}` : 'unknown address')}</span></span><span class="flight-event-values">${escape(event.before)} <b>→</b> ${escape(event.after)}</span></span><span class="flight-event-arrow" aria-hidden="true">↗</span></button>`).join('');
     els.flightMore.hidden=rows.length<=visible;
     els.flightMore.textContent=`Show more observations ↓  ${Math.min(visible,rows.length)} / ${rows.length}`;
-    const chosen=rows.find(item=>item.id===selectedId)||rows[0]; selectedId=chosen.id;
+    const chosen=rows.slice(0,visible).find(item=>item.id===selectedId)||rows[0]; selectedId=chosen.id;
     els.flightTimeline.querySelector(`[data-flight-id="${CSS.escape(selectedId)}"]`)?.classList.add('selected');
     renderDetail(chosen,rows);
   }

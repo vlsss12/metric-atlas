@@ -73,28 +73,31 @@ def pool_pass(query):
         if not isinstance(page, dict) or not isinstance(page.get("data"), list):
             raise ValueError("Invalid metadata page")
         results.extend(page["data"])
-        expected = int(page.get("total", len(results)))
+        page_total = page.get("total")
+        if not isinstance(page_total, int) or page_total < 0 or (expected is not None and page_total != expected):
+            raise ValueError("Metadata pool count changed during pagination")
+        expected = page_total
         nxt = page.get("nextOffset")
         if nxt is None:
             return results, expected
-        if not isinstance(nxt, int) or nxt <= offset:
+        if not isinstance(nxt, int) or nxt <= offset or not page["data"]:
             raise ValueError("Invalid metadata cursor")
         offset = nxt
     raise ValueError("Metadata page limit reached")
 
 
 def pool_universe(query, alternate):
-    found = {}
-    expected = None
+    last_error = None
     for sort in (query, alternate, query):
-        rows, expected = pool_pass(sort)
-        for pool in rows:
-            key = pool_key(pool)
-            if key:
-                found[key] = pool
-        if len(found) >= expected:
-            return found
-    raise ValueError(f"Incomplete metadata pass: {len(found)} of {expected}")
+        try:
+            rows, expected = pool_pass(sort)
+            found = {pool_key(pool): pool for pool in rows if pool_key(pool)}
+            if len(rows) == expected == len(found):
+                return found
+            last_error = ValueError(f"Incomplete metadata pass: {len(found)} unique of {expected}")
+        except (ValueError, urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
+            last_error = exc
+    raise ValueError("No complete metadata pass; archive state was not advanced") from last_error
 
 
 def pool_key(pool):
