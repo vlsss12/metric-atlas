@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 API = "https://api.metric.xyz/public/v1/evm"
-CHAIN_IDS = {"ethereum": 1, "BSC": 56, "Robinhood": 4663}
+CHAIN_IDS = {"ethereum": 1, "BSC": 56, "base": 8453, "Robinhood": 4663}
 FIELDS = {
     "newPool": ("Pool first observed", "Complete metadata response"),
     "tier": ("Risk tier", "classificationSummary.tierQualification"),
@@ -91,13 +91,16 @@ def pool_universe(query, alternate):
     for sort in (query, alternate, query):
         try:
             rows, expected = pool_pass(sort)
+            unknown = sorted({str(p.get("chain")) for p in rows if p.get("chain") not in CHAIN_IDS})
+            if unknown:
+                raise ValueError("Unmapped metadata chains: " + ", ".join(unknown))
             found = {pool_key(pool): pool for pool in rows if pool_key(pool)}
             if len(rows) == expected == len(found):
                 return found
             last_error = ValueError(f"Incomplete metadata pass: {len(found)} unique of {expected}")
         except (ValueError, urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
             last_error = exc
-    raise ValueError("No complete metadata pass; archive state was not advanced") from last_error
+    raise ValueError(f"No complete metadata pass for {query}: {last_error}; archive state was not advanced") from last_error
 
 
 def pool_key(pool):
