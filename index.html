@@ -4,23 +4,28 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#0b101b" />
-  <meta name="description" content="Live Metric pool intelligence, risk changes, and market launch preflight." />
+  <meta name="description" content="Explore Metric pools, compare swap routes, monitor changes and test proposed market settings." />
   <title>Metric Atlas — Live Pool Intelligence</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="./styles.css" />
   <link rel="stylesheet" href="./flight.css" />
   <link rel="stylesheet" href="./lifecycle.css" />
+  <link rel="stylesheet" href="./route-lab.css" />
 </head>
 <body>
   <div class="shell">
     <header class="topbar">
       <a class="brand" href="#overview" aria-label="Metric Atlas home"><span class="brand-icon">◇</span><span><strong>METRIC</strong><small>ATLAS</small></span></a>
-      <nav aria-label="Primary"><button class="nav active" data-view="overview">Overview</button><button class="nav" data-view="sentinel">Sentinel</button><button class="nav" data-view="mission">Mission Control</button><button class="nav" data-view="flight">Flight Recorder</button><button class="nav" data-view="lifecycle">Lifecycle</button><button class="nav" data-view="market">Market OS</button></nav>
+      <nav aria-label="Primary"><button class="nav active" data-view="overview">Overview</button><button class="nav" data-view="route-lab">Route Lab</button><button class="nav" data-view="sentinel">Sentinel</button><button class="nav" data-view="mission">Mission Control</button><button class="nav" data-view="flight">Flight Recorder</button><button class="nav" data-view="lifecycle">Lifecycle</button><button class="nav" data-view="market">Market OS</button></nav>
       <div class="live" aria-label="Live data status"><span class="pulse"></span><span id="liveLabel">LIVE</span></div>
     </header>
     <main>
       <section class="hero">
         <div><h1>Operate with<br><em>better information.</em></h1><p>Monitor the safeguards behind active liquidity. Test a market configuration before capital goes live.</p></div>
+        <div id="routeIntro">
+          <h1 id="routeTitle">Route <em>Lab</em></h1>
+          <p>Trace a swap, compare quotes and see how much one pool matters.</p>
+        </div>
         <div class="guide-dock">
           <div class="mascot-stage" aria-label="Live market snapshots">
             <div class="mascot-orbit" aria-hidden="true"></div>
@@ -48,8 +53,58 @@
         <div class="metrics"><article class="metric"><span>LISTED POOLS</span><strong id="mPools">—</strong><small>All indexed pools, including excluded</small></article><article class="metric"><span>REPORTED TVL</span><strong id="mTvl">—</strong><small>Sum where USD value is available</small></article><article class="metric"><span>24H VOLUME</span><strong id="mVolume">—</strong><small>Sum where USD volume is available</small></article><article class="metric"><span>24H SWAPS</span><strong id="mSwaps">—</strong><small>All indexed pools</small></article></div>
         <div class="section-title split"><div><span class="kicker">MARKET MAP</span><h2>All indexed pools</h2><p>New launches, established markets, and pools removed from Metric Pools.</p></div><div class="filters"><input id="poolSearch" type="search" placeholder="Search pair or address" aria-label="Search pools" /><select id="sortPools" aria-label="Sort pools"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="tvl">Highest TVL</option><option value="volume">Highest 24H volume</option><option value="markout">Highest 7D markout APR</option></select><select id="chainFilter" aria-label="Filter chain"><option value="all">All chains</option><option value="ethereum">Ethereum</option><option value="BSC">BNB Chain</option><option value="Robinhood">Robinhood Chain</option></select><select id="tierFilter" aria-label="Filter tier"><option value="all">All risk tiers</option><option value="green">Green</option><option value="yellow">Yellow</option><option value="red">Red</option><option value="black">Removed from Metric Pools</option><option value="unknown">Unclassified</option></select></div></div>
         <p class="table-scroll-hint">Swipe the table to see pool status and actions →</p><div class="table-wrap"><table><thead><tr><th>POOL / CHAIN</th><th>TVL</th><th>24H VOLUME</th><th>MARKOUT APR · 7D</th><th>TIER</th><th></th></tr></thead><tbody id="poolRows"><tr><td colspan="6" class="empty">Loading live pools…</td></tr></tbody></table></div>
-        <div class="pager"><span id="poolCount">Loading pool universe…</span><div><button id="prevPage" class="outline">← Previous</button><span id="pageLabel">—</span><button id="nextPage" class="outline">Next →</button></div></div>
+        <div class="pager"><span id="poolCount">Loading pool universe…</span><div><button id="prevPage" disabled class="outline">← Previous</button><span id="pageLabel">—</span><button id="nextPage" disabled class="outline">Next →</button></div></div>
         <p class="footnote">Fetched from all pages of Metric's public metadata API, including its excluded-pool list. Values can be unavailable for some pools; sums are of reported values, not audited protocol totals. Markout APR is historical and is not total LP return. Pool tiers describe safeguards and permissions, not profitability. <a href="https://docs.metric.xyz/use-metric/provide-and-manage-liquidity/understanding-your-returns" target="_blank" rel="noopener">Metric methodology ↗</a></p>
+      </section>
+      <section id="route-lab" class="view" aria-labelledby="routeTitle">
+        <form id="rlForm" class="rl-panel" novalidate>
+          <fieldset id="rlControls" disabled>
+            <label>Network<select id="rlChain"></select></label>
+            <div class="rl-pair"><label>Trading pair<select id="rlPair"></select></label>
+              <button type="button" id="rlFlip" aria-label="Reverse swap direction" title="Reverse swap direction">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg>
+              </button>
+            </div>
+            <label>Input amount <span class="rl-money"><input type="text" autocomplete="off" id="rlAmount" inputmode="decimal" maxlength="100" aria-describedby="rlStatus"><b id="rlUnit"></b></span></label>
+            <button class="primary" id="rlRun" type="submit">Run analysis</button>
+          </fieldset>
+          <div class="rl-strip"><span id="rlStatus" role="status">Loading listed markets…</span><button type="button" id="rlRetry" hidden>Refresh markets</button><span id="rlStamp"></span></div>
+        </form>
+        <div id="rlWorkspace" hidden>
+          <div class="rl-grid">
+            <article class="rl-panel rl-map">
+              <div class="rl-head"><h2>Route map</h2><span class="rl-tag" id="rlMapMode"></span></div>
+              <div id="rlFlow"></div>
+              <div id="rlFlowNote"></div>
+            </article>
+            <article class="rl-panel rl-compare">
+              <div class="rl-head"><h2>Compare quotes</h2><small>Before gas</small></div>
+              <label class="rl-benchmark">Direct pool<select id="rlPool"></select></label>
+              <div id="rlQuotes"></div>
+              <p id="rlDiff" class="rl-note"></p>
+            </article>
+          </div>
+          <div class="rl-grid rl-bottom">
+            <article class="rl-panel">
+              <div class="rl-head"><h2>Price impact by size</h2><small>Smart routing</small></div>
+              <div id="rlSizes"></div>
+              <p class="rl-note">Select a size to run it. Impact is the largest price impact reported for any leg in the plan. Bars share a scale within this sample.</p>
+            </article>
+            <article class="rl-panel rl-risk">
+              <div class="rl-head"><h2>Market resilience</h2><span class="rl-tag">Model estimate</span></div>
+              <label class="rl-benchmark">Simulate the loss of<select id="rlOmit"></select></label>
+              <div id="rlModel"></div>
+            </article>
+          </div>
+          <details class="rl-panel rl-guide" id="rlMethod">
+            <summary>How to read these results</summary>
+            <div><h3>Live quotes</h3><p>Direct uses the chosen pool. Best single can use one intermediate token. Smart allows up to four paths and may choose just one. The map shows each path’s share of the input. Quotes are sampled separately and may move between requests. Gas is excluded.</p>
+            <h3>Price impact</h3><p>The chart shows the highest price impact reported across the legs of each quote. It can differ from the average price change across the whole trade. A failed request gives no evidence about liquidity.</p>
+            <h3>Pool dependency</h3><p>The initial selection uses the highest reported TVL among eligible direct pools. The selection stays fixed across updates while the pool remains available. The bars show directional input capacity from healthy, available depth for this token pair. Both scenarios use the same sample. Atlas takes the best available average rate one bin at a time, estimates partial bins proportionally where possible and excludes intermediate tokens. Results can differ from Metric’s routing engine. A quote does not guarantee execution.</p>
+            <p id="rlAddresses"></p>
+            <a href="https://docs.metric.xyz/reference/api/find-best-route" rel="noopener noreferrer" target="_blank">Routing reference</a> · <a href="https://docs.metric.xyz/integrate/integrate-metric-liquidity/estimate-a-fill-from-depth" rel="noopener noreferrer" target="_blank">Depth methodology</a></div>
+          </details>
+        </div>
       </section>
       <section id="sentinel" class="view">
         <div class="section-title"><div><span class="kicker">POOL SURVEILLANCE</span><h2>Sentinel</h2><p>Watch an address and see exactly what changed since your last visit.</p></div></div>
@@ -94,6 +149,8 @@
   <script src="./flight.js" defer></script>
   <script src="./app.js" defer></script>
   <script src="./lifecycle.js" defer></script>
+  <script src="./route-model.js" defer></script>
+  <script src="./route-lab.js" defer></script>
   <script src="./mission.js" defer></script>
   <script src="./guide.js" defer></script>
   <script src="./mascot.js" defer></script>

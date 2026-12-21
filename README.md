@@ -4,11 +4,12 @@
 
 [Open the live site](https://metric-atlas-xyz.vercel.app/) · [Read the community guide](COMMUNITY_GUIDE.md) · [Download the team brief (PDF)](docs/Metric-Atlas-Team-Brief.pdf) · [View the community post on X](https://x.com/vlsss12/status/2121527705283826013)
 
-Metric Atlas is an independent, read-only community project. It brings six workflows into one interface:
+Metric Atlas is an independent, read-only community project. It includes seven workflows.
 
 | Workflow | What it does |
 | --- | --- |
 | **Overview** | Explores all pools returned by Metric's paginated public metadata API, including the separate excluded-pool list. Shows reported TVL, 24-hour volume and swaps, pool status, and detailed metadata. |
+| **[Route Lab](https://metric-atlas-xyz.vercel.app/#route-lab)** | Maps quoted swap paths, compares direct, single and split routing, and estimates the effect of removing a pool from measured depth. |
 | **Sentinel** | Watches selected pools in the browser and records differences between successful refresh snapshots, including tier, admin, price provider, safeguards, pause state, and fee shares. |
 | **Mission Control** | Tracks reported provider issues, paused pools, and removals returned by Metric's separate excluded-pool query. Each observation includes evidence, timestamps, a next step, and a local acknowledgement control. |
 | **Flight Recorder** | Shows live metadata changes from successful one-minute checks while the tab is open, alongside a separate public archive from a background collector. Search the timeline, inspect evidence, and export a JSON record. |
@@ -26,6 +27,16 @@ Metric Atlas is an independent, read-only community project. It brings six workf
 - **Refresh live data.** The open page requests fresh API data every 60 seconds, refreshes a stale tab when it becomes visible, and offers a manual refresh button. The header status reflects loading, success, or an error.
 - **Assess a market design.** Enter a pair, chain, pricing model, liquidity, half-spread, quote staleness, bin width, StopLoss drawdown, and price shock. Market OS reports seven preflight checks, including the new price-reference restriction, and an illustrative stale-quote exposure.
 - **Get guided help.** An animated robot opens a topic-based guide for the site's features. Its orbiting indicators cycle through live pool count, reported TVL, and 24-hour volume. Motion respects reduced-motion preferences.
+
+## Route Lab
+
+Run a fixed-input comparison on Ethereum, BNB Chain or Robinhood Chain. The panel uses the same complete pool refresh as Overview. While the panel is visible, it requests fresh quotes on each successful 60-second cycle. Changing the amount clears the previous analysis until you submit it. If metadata fails, the panel pauses and offers a retry.
+
+- **Map and compare** the selected direct pool, the best single path and a plan with up to four paths. Metric may return just one path. The paths display shares of the quoted input. Quotes are sampled separately and exclude gas.
+- **Check size sensitivity** at up to five input amounts. The peak is the largest reported leg impact in each plan. Atlas checks the token addresses and raw integer amounts across the entire path.
+- **Model a pool outage** from a single sample of available direct depth. The model starts with the highest reported TVL among eligible pools. It consumes cumulative bins in order, choosing the best available average rate at each step. It compares the estimated output before and after omitting a pool and flags partial coverage. Indirect paths and execution costs are outside the model.
+
+Read the [walkthrough](COMMUNITY_GUIDE.md#compare-swap-routes-in-route-lab), [Metric routing reference](https://docs.metric.xyz/reference/api/find-best-route), [batch quote reference](https://docs.metric.xyz/reference/api/retrieve-batch-bid-and-ask) and [depth guide](https://docs.metric.xyz/integrate/integrate-metric-liquidity/estimate-a-fill-from-depth).
 
 ## Important boundaries
 
@@ -49,12 +60,20 @@ python3 -m http.server 8765
 
 Open [http://localhost:8765](http://localhost:8765). A network connection is needed to load Metric's public API. The project is plain HTML, CSS, and JavaScript and can be hosted as a static site.
 
+## Checks
+
+Run `node --test tests/*.test.cjs` for the offline model checks. The browser regression suite uses synthetic API responses. With Playwright and Chromium installed, run `node tests/browser.cjs`. Set `CHROME_PATH` to use an existing Chrome installation.
+
+After editing `src/lifecycle.js`, use `npm ci` and `npm run build:lifecycle` to rebuild the browser bundle.
+
 ## Project files
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | Accessible interface and five main views |
+| `index.html` | Accessible interface and seven main views |
 | `styles.css` | Responsive dark and gold design, glass panels, motion, and reduced-motion support |
+| `route-model.js` | Raw token amounts, quote validation, cumulative depth and removal estimates |
+| `route-lab.js`, `route-lab.css` | Quote sampling, interactive map, comparison and coverage labels |
 | `lifecycle.css` | Responsive Lifecycle layout and evidence state colors |
 | `lifecycle.js` | Bundled onchain registry, API comparison, and selected-pool quote probe |
 | `src/lifecycle.js` | Readable source for the lifecycle bundle |

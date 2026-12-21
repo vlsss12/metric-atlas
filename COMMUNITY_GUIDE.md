@@ -20,6 +20,19 @@ To find a pool:
 
 Metric's green, yellow, and red tiers describe safeguard configuration and permissions. They do not guarantee safety or returns. Historical markout does not include every factor affecting an LP position; review [Metric's returns guide](https://docs.metric.xyz/use-metric/provide-and-manage-liquidity/understanding-your-returns).
 
+## Compare swap routes in Route Lab
+
+1. Open [Route Lab](https://metric-atlas-xyz.vercel.app/#route-lab). Choose a chain, a pair and the amount you want to send. Use the arrows to reverse the direction. Verify the token addresses under **How to read these results** if symbols repeat.
+2. Select **Run analysis**. **Smart routing** lets Metric split the input across up to four paths. Sometimes a single path wins. **Best single** limits the quote to one path, which can still pass through another token. **Direct pool** restricts the quote to the selected pool. Select a quote to see its map and open pool contracts in an explorer.
+3. Read the map from input to output. If a 1,000 unit trade splits 60% and 40%, the paths receive 600 and 400 input units. Compare the output amounts before gas. Quotes can change between requests.
+4. Under **Price impact by size**, select a size to rerun the full comparison. Each bar shows the largest price impact reported for one leg in that quote. A dash means the impact was unavailable. Smaller inputs may support fewer test sizes because tokens have a minimum unit.
+5. In **Market resilience**, start with the pool with the highest reported TVL or choose another. Compare the share of sampled input capacity with the share of the smart quote that uses that pool. For example, a pool can hold half of the measured depth and carry none of this specific trade.
+6. Check coverage before interpreting the estimate. Expand the pool list to see which pools supplied usable depth and why others were skipped. The two estimates use the same direct liquidity sample. When depth is insufficient, Atlas shows the shortfall. If the chosen pool has no usable measurement, its removal cannot be estimated.
+
+The selected trade refreshes with the site's one-minute check while Route Lab is visible. Editing the amount pauses quotes until you run the new input. If the market list fails to load, use **Refresh markets**. The robot guide includes **Route Lab** and **Market resilience**.
+
+The removal scenario runs locally and omits intermediate tokens. It cannot predict how a router would respond to an outage. No trade is submitted.
+
 ## 2. Monitor a pool in Sentinel
 
 Open **Sentinel**, then paste a valid `0x` pool address and choose a chain, or select **Watch** from Overview. A watch card displays the latest reported metrics and key controls.

@@ -22,7 +22,7 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem';
   const CHECK_MS = 60_000;
   const $ = id => document.getElementById(id);
   const safe = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-  const validAddress = value => /^0x[0-9a-fA-F]{40}$/.test(value || '') && !/^0x0{40}$/i.test(value);
+  const validAddress = value => typeof value==='string' && /^0x[0-9a-fA-F]{40}$/.test(value || '') && !/^0x0{40}$/i.test(value);
   const key = (chainId,address) => `${chainId}:${address.toLowerCase()}`;
   const short = address => address ? `${address.slice(0,8)}…${address.slice(-6)}` : '—';
   const when = iso => iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toLocaleString([], {dateStyle:'medium',timeStyle:'medium'}) : 'Not checked';
@@ -112,7 +112,10 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem';
     state.busy=false;
     const priorSelected=state.selected;
     render();
-    if (state.selected && state.selected!==priorSelected) probeQuote();
+    const selected=rows().find(row=>row.id===state.selected);
+    if(!selected||status(selected)!=='listed'){
+      if(state.quote){cancelProbe();render();}
+    }else if(state.selected!==priorSelected||state.quote?.key!==state.selected)probeQuote();
   }
 
   function apiCurrent() { return Boolean(state.api && !state.apiError && Date.now()-Date.parse(state.api.checkedAt) < 150_000); }
@@ -138,11 +141,11 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem';
   function status(row) {
     if (!apiCurrent()) return 'api-unknown';
     if (state.api.excluded.has(row.id)) return 'excluded';
-    if (state.api.pools.has(row.id)) return row.index ? 'listed' : 'api-only';
-    if (row.index) return 'factory-only';
+    if (state.api.pools.has(row.id)) return row.registryFresh && row.index ? 'listed' : 'api-only';
+    if (row.index) return row.registryFresh?'factory-only':'cached';
     return 'api-unknown';
   }
-  const labels={listed:'API listed',excluded:'Excluded response','factory-only':'Not returned by API','api-only':'Factory not verified','api-unknown':'API status unverified'};
+  const labels={cached:'Cached factory record',listed:'API listed',excluded:'Excluded response','factory-only':'Not returned by API','api-only':'Factory not verified','api-unknown':'API status unverified'};
   function summary() {
     const complete=CHAIN.every(chain=>state.chains.get(chain.id).status==='ready');
     const all=rows();
@@ -167,23 +170,29 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem';
     const query=$('lifecycleSearch').value.trim().toLowerCase();
     const chain=$('lifecycleChain').value;
     const filter=$('lifecycleFilter').value;
-    const rank={listed:0,'factory-only':1,excluded:2,'api-only':3,'api-unknown':4};
-    return all.filter(row => (chain==='all'||String(row.chain.id)===chain) && (filter==='all'||(filter==='api-only'?!row.index&&apiCurrent()&&state.api.pools.has(row.id):status(row)===filter)) && (!query||[row.address,row.metadata?.pair,row.metadata?.token0Symbol,row.metadata?.token1Symbol,row.metadata?.adminUsername].some(value=>String(value||'').toLowerCase().includes(query))))
+    const rank={listed:0,'factory-only':1,excluded:2,'api-only':3,'api-unknown':4,cached:5};
+    return all.filter(row => (chain==='all'||String(row.chain.id)===chain) && (filter==='all'||(status(row)===filter)) && (!query||[row.address,row.metadata?.pair,row.metadata?.token0Symbol,row.metadata?.token1Symbol,row.metadata?.adminUsername].some(value=>String(value||'').toLowerCase().includes(query))))
       .sort((a,b) => rank[status(a)]-rank[status(b)] || (Number(b.metadata?.createdTimestamp)||0)-(Number(a.metadata?.createdTimestamp)||0) || a.chain.id-b.chain.id || (a.index||0)-(b.index||0));
   }
   function renderList(all) {
     const filtered=filteredRows(all);
     const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE));
-    state.page=Math.min(state.page,pages);
+    const selection=state.userSelected?filtered.findIndex(row=>row.id===state.selected):-1;
+    state.page=selection<0?Math.min(state.page,pages):1+Math.floor(selection/PAGE_SIZE);
     $('lifecycleCount').textContent=`${filtered.length.toLocaleString()} of ${all.length.toLocaleString()} observed pools`;
     $('lifecyclePage').textContent=`Page ${state.page} of ${pages}`;
     $('lifecyclePrev').disabled=state.page===1;
     $('lifecycleNext').disabled=state.page===pages;
     const subset=filtered.slice((state.page-1)*PAGE_SIZE,state.page*PAGE_SIZE);
+    if(selection<0){
+      state.selected=subset[0]?.id??null;
+      if(!state.selected)state.userSelected=false;
+    }
+    const empty=all.length?'No pools match the current search and filters.':state.apiError?'Pool data unavailable. Retry the latest check.':'Checking factory registries and API listings…';
     $('lifecycleRows').innerHTML=subset.length ? subset.map(row=>{
       const stateName=status(row);
       return `<button class="lifecycle-row ${row.id===state.selected?'selected':''}" type="button" data-lifecycle-key="${safe(row.id)}" aria-pressed="${row.id===state.selected?'true':'false'}"><span class="lifecycle-row-main"><strong>${safe(row.metadata?.pair||short(row.address))}</strong><small>${safe(row.chain.name)} · ${safe(short(row.address))}${row.index?` · factory #${row.index}`:''}</small></span><span class="lifecycle-badge ${stateName}">${safe(labels[stateName])}</span></button>`;
-    }).join('') : '<div class="empty-card">No pools match the current search and filters.</div>';
+    }).join('') : `<div class="empty-card">${empty}</div>`;
   }
   function evidenceStep(label,value,detail,kind='neutral') { return `<li class="${kind}"><div><strong>${safe(label)}</strong><span>${safe(detail)}</span></div><b>${safe(value)}</b></li>`; }
   function renderDetail(all) {
@@ -194,39 +203,46 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem';
     const quote=state.quote?.key===row.id?state.quote:null;
     const explorer=row.chain.explorer+row.address;
     const factoryExplorer=row.chain.explorer+FACTORY;
-    const reportedTime=row.metadata?.createdTimestamp ? when(new Date(Number(row.metadata.createdTimestamp)*1000).toISOString()) : 'Unavailable';
+    const created=new Date(Number(row.metadata?.createdTimestamp)*1000);
+    const reportedTime=Number.isFinite(+created)&&+created>0 ? when(created.toISOString()) : 'Unavailable';
     let apiDetail='No current complete API response';
-    if (apiCurrent()) apiDetail=apiStatus==='listed'?'Present in the normal public metadata response':apiStatus==='excluded'?'Present in Metric’s separate excluded response':apiStatus==='factory-only'?'Absent from both complete metadata responses; cause unconfirmed':'Present in API; this factory registry has not verified it';
+    if (apiCurrent()) apiDetail=apiStatus==='cached'?'No matching API entry. Factory check unavailable.':apiStatus==='listed'?'Present in the normal public metadata response':apiStatus==='excluded'?'Present in Metric’s separate excluded response':apiStatus==='factory-only'?'Absent from both complete metadata responses; cause unconfirmed':'Present in API; this factory registry has not verified it';
     const quoteLabel=quote?.status==='received'?'Quote data returned':quote?.status==='empty'?'No usable quote returned':quote?.status==='error'?'Quote probe failed':quote?.status==='checking'?'Checking quote':'Not checked';
     const quoteDetail=quote?.status==='received'?`Provider: ${quote.provider}; token0 depth: ${quote.depth0?'present':'zero'}; token1 depth: ${quote.depth1?'present':'zero'}. This does not prove routing or execution.`:quote?.status==='empty'?'The sampled response did not contain a usable bid and ask. This does not prove the pool cannot be traded.':quote?.status==='error'?quote.error:apiStatus==='listed'?'A quote probe runs for the selected listed pool.':'Quote probing is limited to pools in the current normal API response.';
-    const factoryDetail=row.index?`idxToPool(${row.index}) returned this address · checked ${when(chainState.checkedAt)}${row.registryFresh?'':' · cached registry'}`:chainState.status==='error'?`RPC read failed: ${chainState.error}`:chainState.status==='ready'?'No matching entry in the complete v1 factory registry':'Factory check pending';
-    $('lifecycleDetail').innerHTML=`<div class="lifecycle-detail-head"><div><span class="kicker">EVIDENCE FILE</span><h3>${safe(row.metadata?.pair||short(row.address))}</h3><p>${safe(row.chain.name)} · ${safe(row.address)}</p></div><span class="lifecycle-badge ${apiStatus}">${safe(labels[apiStatus])}</span></div><ol class="lifecycle-steps">${evidenceStep('Factory registration',row.index?`#${row.index}`:chainState.status==='ready'?'Not in v1 registry':'Unverified',factoryDetail,row.index?'good':'neutral')}${evidenceStep('API creation time',reportedTime,row.metadata?'Reported by Metric metadata; not an independently verified block timestamp':'No API creation timestamp available','neutral')}${evidenceStep('Public API response',labels[apiStatus],`${apiDetail}${apiCurrent()?` · checked ${when(state.api.checkedAt)}`:''}`,apiStatus==='listed'?'good':apiStatus==='excluded'||apiStatus==='factory-only'?'attention':'neutral')}${evidenceStep('Selected-pool quote',quoteLabel,`${quoteDetail}${quote?.checkedAt?` · checked ${when(quote.checkedAt)}`:''}`,quote?.status==='received'?'good':quote?.status==='empty'?'attention':'neutral')}</ol><div class="lifecycle-evidence-links"><a href="${explorer}" target="_blank" rel="noopener noreferrer">Pool contract</a><a href="${factoryExplorer}" target="_blank" rel="noopener noreferrer">Factory contract</a><a href="https://github.com/Metricxyz/pool-contracts/blob/main/contracts/interfaces/IMetricOmmPoolFactory/IMetricOmmPoolFactory.sol" target="_blank" rel="noopener noreferrer">Factory interface</a></div><p class="lifecycle-detail-note">A missing API record or quote is an observation, not a verified reason for removal. No transaction is sent by this page.</p>`;
+    const factoryDetail=row.index?`idxToPool(${row.index}) returned this address · checked ${when(chainState.cache?.checkedAt||chainState.checkedAt)}${row.registryFresh?'':' · cached registry'}`:chainState.status==='error'?`RPC read failed: ${chainState.error}`:chainState.status==='ready'?'No matching entry in the complete v1 factory registry':'Factory check pending';
+    $('lifecycleDetail').innerHTML=`<div class="lifecycle-detail-head"><div><span class="kicker">EVIDENCE FILE</span><h3>${safe(row.metadata?.pair||short(row.address))}</h3><p>${safe(row.chain.name)} · ${safe(row.address)}</p></div><span class="lifecycle-badge ${apiStatus}">${safe(labels[apiStatus])}</span></div><ol class="lifecycle-steps">${evidenceStep('Factory registration',row.index?`#${row.index}`:chainState.status==='ready'?'Not in v1 registry':'Unverified',factoryDetail,row.index&&row.registryFresh?'good':'neutral')}${evidenceStep('API creation time',reportedTime,row.metadata?'Reported by Metric metadata; not an independently verified block timestamp':'No API creation timestamp available','neutral')}${evidenceStep('Public API response',labels[apiStatus],`${apiDetail}${apiCurrent()?` · checked ${when(state.api.checkedAt)}`:''}`,apiStatus==='listed'?'good':apiStatus==='excluded'||apiStatus==='factory-only'?'attention':'neutral')}${evidenceStep('Selected-pool quote',quoteLabel,`${quoteDetail}${quote?.checkedAt?` · checked ${when(quote.checkedAt)}`:''}`,quote?.status==='received'?'good':quote?.status==='empty'?'attention':'neutral')}</ol><div class="lifecycle-evidence-links"><a href="${explorer}" target="_blank" rel="noopener noreferrer">Pool contract</a><a href="${factoryExplorer}" target="_blank" rel="noopener noreferrer">Factory contract</a><a href="https://github.com/Metricxyz/pool-contracts/blob/main/contracts/interfaces/IMetricOmmPoolFactory/IMetricOmmPoolFactory.sol" target="_blank" rel="noopener noreferrer">Factory interface</a></div><p class="lifecycle-detail-note">A missing API record or quote is an observation, not a verified reason for removal. No transaction is sent by this page.</p>`;
   }
   function render() {
     summary();
     const all=rows();
-    if (!state.userSelected) {
-      state.selected=filteredRows(all)[0]?.id||null;
-      if (apiCurrent() && CHAIN.every(chain=>state.chains.get(chain.id).status==='ready')) state.userSelected=true;
-    }
-    else if (state.selected && !all.some(row=>row.id===state.selected)) state.selected=null;
     renderList(all);
     renderDetail(all);
   }
 
+  let quoteRequest=null,searchTimer;
+  function cancelProbe(){
+    clearTimeout(searchTimer);
+    state.quoteSerial++;
+    quoteRequest?.abort();
+    quoteRequest=null;
+    state.quote=null;
+  }
   async function probeQuote() {
+    cancelProbe();
     const selected=state.selected, row=rows().find(item=>item.id===selected);
-    const serial=++state.quoteSerial;
+    const serial=state.quoteSerial;
     if (!row || status(row)!=='listed') {state.quote=null;render();return;}
     state.quote={key:selected,status:'checking',checkedAt:null};render();
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12_000);
+    quoteRequest=controller;
     try {
       const response=await fetch(`https://api.metric.xyz/public/v1/evm/${row.chain.id}/bid_ask/batch`,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({pools:[row.address],depth:false}),cache:'no-store',signal:controller.signal});
       if (!response.ok) throw new Error(`Metric quote API returned HTTP ${response.status}`);
       const data=await response.json();
       if (!Array.isArray(data?.results)) throw new Error('Invalid Metric quote response');
       const entry=data.results.find(item=>String(item?.poolAddress||'').toLowerCase()===row.address.toLowerCase());
-      const q=entry?.quote;
+      if(!entry||entry.error)throw new Error('Missing or incomplete pool quote');
+      const q=entry.quote;
       let received=false,depth0=false,depth1=false;
       if (q && typeof q==='object') {
         const bid=BigInt(q.bidAdj||0),ask=BigInt(q.askAdj||0);
@@ -238,7 +254,7 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem';
     } catch (error) {
       if (serial!==state.quoteSerial) return;
       state.quote={key:selected,status:'error',error:String(error?.message||error).slice(0,180),checkedAt:new Date().toISOString()};
-    } finally { clearTimeout(timer); if (serial===state.quoteSerial) render(); }
+    } finally { clearTimeout(timer); if (serial===state.quoteSerial) {quoteRequest=null;render();} }
   }
 
   window.addEventListener('metric:pools-updated',event=>{
@@ -250,14 +266,22 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem';
     state.api={pools,excluded:new Set((event.detail?.excludedKeys||[]).filter(id=>typeof id==='string')),checkedAt:event.detail.updatedAt};
     state.apiError=false;
     render();
-    const selectedRow=rows().find(row=>row.id===state.selected);
-    if (!selectedRow || status(selectedRow)!=='listed') {state.quoteSerial++;state.quote=null;render();}
-    else probeQuote();
+    probeQuote();
   });
-  window.addEventListener('metric:pools-error',()=>{state.apiError=true;state.quoteSerial++;state.quote=null;render();});
-  $('lifecycleSearch').addEventListener('input',()=>{state.page=1;state.userSelected=false;render();probeQuote();});
-  $('lifecycleChain').addEventListener('change',()=>{state.page=1;state.userSelected=false;render();probeQuote();});
-  $('lifecycleFilter').addEventListener('change',()=>{state.page=1;state.userSelected=false;render();probeQuote();});
+  window.addEventListener('metric:pools-error',()=>{state.apiError=true;cancelProbe();render();});
+  function changePage(page,debounce=false){
+    cancelProbe();
+    state.page=Math.max(1,page);
+    state.userSelected=false;
+    render();
+    state.userSelected=Boolean(state.selected);
+    $('lifecycleRows').scrollTop=0;
+    if(debounce)searchTimer=setTimeout(probeQuote,300);
+    else probeQuote();
+  }
+  $('lifecycleSearch').addEventListener('input',()=>changePage(1,true));
+  $('lifecycleChain').addEventListener('change',()=>changePage(1));
+  $('lifecycleFilter').addEventListener('change',()=>changePage(1));
   $('lifecycleRows').addEventListener('click',event=>{
     const button=event.target.closest('[data-lifecycle-key]');
     if (!button) return;
@@ -266,12 +290,11 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem';
     state.quote=null;
     render();probeQuote();
   });
-  $('lifecyclePrev').addEventListener('click',()=>{state.page=Math.max(1,state.page-1);render();});
-  $('lifecycleNext').addEventListener('click',()=>{state.page++;render();});
+  $('lifecyclePrev').addEventListener('click',()=>changePage(state.page-1));
+  $('lifecycleNext').addEventListener('click',()=>changePage(state.page+1));
   $('lifecycleRefresh').addEventListener('click',()=>{
     refreshFactories();
     window.dispatchEvent(new Event('metric:refresh-requested'));
-    if (state.selected) probeQuote();
   });
   setInterval(()=>{if(!document.hidden) refreshFactories();},CHECK_MS);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!state.lastFactoryCheck||Date.now()-Date.parse(state.lastFactoryCheck)>CHECK_MS))refreshFactories();});

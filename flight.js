@@ -7,7 +7,7 @@
   let activeEvents = [];
   let selectedId = null;
   let visible = 12;
-  let fetchSerial = 0;
+  let fetchSerial = 0, dailySerial = 0, dailyMessage = '', loadedDate = '';
   let archiveRef = {sha:null,checkedAt:0};
   let liveSnapshot = null;
   let liveEvents = [];
@@ -39,7 +39,7 @@
   }
   function liveEvent(pool,field,before,after,observedAt) {
     const [label,sourceField]=liveFields[field];
-    const attention=(['providerStatus'].includes(field)&&!['healthy','ok'].includes(after)) || (field==='pause'&&after!==0&&after!==null) || (field==='excluded'&&after===true);
+    const attention=(['providerStatus'].includes(field)&&!['healthy','ok'].includes(after)) || (field==='pause'&&Number(after)>0) || (field==='excluded'&&after===true);
     return {id:`live-${Date.now()}-${pool.poolKey}-${field}`,local:true,observedAt,poolKey:pool.poolKey,pair:pool.pair,chain:pool.chain,address:pool.address,
       category:field,title:field==='newPool'?label:label+' changed',before:compact(before),after:compact(after),sourceField,
       sourceUrl:'https://docs.metric.xyz/reference/api/metadata',severity:attention?'attention':'change'};
@@ -75,32 +75,35 @@
     if (category(event) === 'quote') return 'A sampled public quote changed. This does not establish onchain execution or the reason for the change.';
     return 'A public metadata field changed between successful collections. Review the pool and neighboring observations.';
   };
+  async function fetchJson(url,headers={}) {
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+    try {
+      const response=await fetch(url,{cache:'no-store',headers,signal:controller.signal});
+      if(!response.ok)throw Object.assign(new Error('Archive unavailable'),{status:response.status});
+      return await response.json();
+    } finally {clearTimeout(timeout);}
+  }
   async function resolveRef() {
     if(archiveRef.sha && Date.now()-archiveRef.checkedAt<120000) return archiveRef.sha;
     try {
-      const response=await fetch(`https://api.github.com/repos/vlsss12/metric-atlas/git/ref/heads/flight-data?t=${Date.now()}`,{cache:'no-store',headers:{Accept:'application/vnd.github+json'}});
-      if(!response.ok) throw new Error(`Archive ref ${response.status}`);
-      const payload=await response.json();
+      const payload=await fetchJson(`https://api.github.com/repos/vlsss12/metric-atlas/git/ref/heads/flight-data?t=${Date.now()}`,{Accept:'application/vnd.github+json'});
       if(!/^[0-9a-f]{40}$/.test(payload?.object?.sha||'')) throw new Error('Invalid archive ref');
       archiveRef={sha:payload.object.sha,checkedAt:Date.now()};
       return archiveRef.sha;
     } catch(error) {
-      if(archiveRef.sha) return archiveRef.sha;
       return 'flight-data';
     }
   }
   async function getJson(path) {
     const sha=await resolveRef();
-    const response=await fetch(`${BASE.replace('/flight-data/','/'+sha+'/')}/${path}`,{cache:'no-store'});
-    if(!response.ok) throw new Error(`Archive request ${response.status}`);
-    return response.json();
+    return fetchJson(`${BASE.replace('/flight-data/','/'+sha+'/')}/${path}`);
   }
   async function updateArchive() {
     const serial=++fetchSerial;
     try {
       const payload=await getJson('flight-recorder.json');
       if(serial!==fetchSerial) return;
-      if(!payload || payload.schemaVersion!==1 || !Array.isArray(payload.events) || !payload.coverage) throw new Error('Invalid archive');
+      if(!payload || payload.schemaVersion!==1 || !Array.isArray(payload.events) || !payload.coverage || (payload.generatedAt&&!Number.isFinite(Date.parse(payload.generatedAt))) || payload.events.some(item=>!item?.id)) throw new Error('Invalid archive');
       archive=payload;
       els.flightPools.textContent=Number(payload.coverage.pools||0).toLocaleString();
       els.flightQuotes.textContent=Number(payload.coverage.quoteSampled||0).toLocaleString();
@@ -113,24 +116,45 @@
     } catch (error) {
       if(serial!==fetchSerial) return;
       els.flightFreshness.textContent=archive?.generatedAt?`Last available: ${dateTime(archive.generatedAt)}`:'No successful archive loaded';
-      if(!archive) { els.flightCount.textContent='The historical archive could not be loaded.'; els.flightTimeline.innerHTML='<div class="flight-empty">The archive is temporarily unavailable. Try again shortly.</div>'; }
+      if(!archive&&!els.flightDate.value) {
+        activeEvents=currentEvents();
+        render('Historical archive unavailable. Live observations will still appear here.');
+      }
+      if(els.flightDate.value)await updateDaily();
     }
   }
   async function updateDaily() {
-    const value=els.flightDate.value;
-    if(!value) {activeEvents=currentEvents();render();return;}
-    const serial=fetchSerial;
+    const value=els.flightDate.value, serial=++dailySerial;
+    dailyMessage='';
+    if(!value) {loadedDate='';activeEvents=currentEvents();render();return;}
+    if(loadedDate!==value){
+      activeEvents=[];
+      dailyMessage='Loading observations…';
+      render();
+    }
     els.flightCount.textContent=`Loading ${value}…`;
-    try { const daily=await getJson(`events/${value}.json`); if(serial!==fetchSerial||els.flightDate.value!==value)return; activeEvents=Array.isArray(daily.events)?daily.events:[]; render(); }
-    catch { if(serial!==fetchSerial||els.flightDate.value!==value)return; activeEvents=[]; render('No archive file for this UTC date. Collection may not have started yet.'); }
+    try {
+      const daily=await getJson(`events/${value}.json`);
+      if(serial!==dailySerial||els.flightDate.value!==value)return;
+      if((daily?.date&&daily.date!==value)||!Array.isArray(daily?.events)||daily.events.some(item=>!item?.id))throw new Error('Invalid daily archive');
+      loadedDate=value;
+      activeEvents=daily.events;
+      dailyMessage=activeEvents.length?'':'No observations recorded on this UTC date.';
+      render();
+    } catch(error) {
+      if(serial!==dailySerial||els.flightDate.value!==value)return;
+      loadedDate='';activeEvents=[];
+      dailyMessage=error.status===404?'No archive file for this UTC date.':'Could not load this date. Please retry.';
+      render();
+    }
   }
   function filtered() {
     const query=els.flightSearch.value.trim().toLowerCase(); const filter=els.flightFilter.value;
     return activeEvents.filter(event => (!query || `${event.pair} ${event.address} ${event.chain}`.toLowerCase().includes(query)) && (filter==='all'||filter==='attention'&&event.severity==='attention'||filter===category(event))).sort((a,b)=>String(b.observedAt).localeCompare(String(a.observedAt)));
   }
-  function render(emptyMessage) {
+  function render(emptyMessage=els.flightDate.value?dailyMessage:'') {
     const rows=filtered();
-    els.flightCount.textContent=`${rows.length.toLocaleString()} observation${rows.length===1?'':'s'}${els.flightDate.value?' on '+els.flightDate.value+' UTC':' in recent history'}`;
+    els.flightCount.textContent=emptyMessage&&!rows.length?(els.flightDate.value?`${els.flightDate.value} UTC`:'Recent observations'):`${rows.length.toLocaleString()} observation${rows.length===1?'':'s'}${els.flightDate.value?' on '+els.flightDate.value+' UTC':' in recent history'}`;
     if(!rows.length) {
       els.flightTimeline.innerHTML=`<div class="flight-empty"><span aria-hidden="true">◎</span><strong>${escape(emptyMessage||'No matching observations yet')}</strong><p>${emptyMessage?'Select another UTC date or return to recent history.':'The first successful collection sets a baseline. Changes appear after a later pass.'}</p></div>`;
       els.flightMore.hidden=true;
@@ -148,7 +172,7 @@
     if(!event) {els.flightDetailIndex.textContent='—';els.flightDetailBody.innerHTML='<div class="flight-detail-empty"><span aria-hidden="true">◎</span><h3 id="flightDetailTitle">Select an observation</h3><p>Choose an event from the timeline to inspect its source, values, and neighboring changes.</p></div>';return;}
     const index=rows.findIndex(item=>item.id===event.id)+1;
     els.flightDetailIndex.textContent=`${String(index).padStart(2,'0')} / ${String(rows.length).padStart(2,'0')}`;
-    const near=currentEvents().filter(item=>item.poolKey===event.poolKey&&item.id!==event.id&&Math.abs(new Date(item.observedAt)-new Date(event.observedAt))<=30*60000).slice(0,4);
+    const near=activeEvents.filter(item=>item.poolKey===event.poolKey&&item.id!==event.id&&Math.abs(new Date(item.observedAt)-new Date(event.observedAt))<=30*60000).slice(0,4);
     const source=String(event.sourceUrl||'').startsWith('https://docs.metric.xyz/')?event.sourceUrl:'https://docs.metric.xyz/reference/api/metadata';
     els.flightDetailBody.innerHTML=`<div class="flight-detail-content"><div class="flight-detail-icon" aria-hidden="true">◈</div><span class="flight-detail-kicker">${escape(dateTime(event.observedAt))} · ${escape(category(event).toUpperCase())}</span><h3 id="flightDetailTitle">${escape(event.title)}</h3><p class="flight-detail-pool">${escape(event.pair)} · ${escape(event.chain)}</p><div class="flight-comparison"><div><span>BEFORE</span><strong>${escape(event.before)}</strong></div><span class="flight-comparison-arrow">→</span><div><span>OBSERVED</span><strong>${escape(event.after)}</strong></div></div><p class="flight-explain">${escape(note(event))}</p><dl class="flight-evidence"><div><dt>POOL ADDRESS</dt><dd>${escape(event.address)}</dd></div><div><dt>SOURCE FIELD</dt><dd>${escape(event.sourceField)}</dd></div><div><dt>OBSERVED AT</dt><dd>${escape(dateTime(event.observedAt))}</dd></div></dl><div class="flight-detail-links"><a href="${escape(source)}" target="_blank" rel="noopener noreferrer">Source method ↗</a><button id="flightExport" type="button">Export evidence ↓</button></div>${near.length?`<div class="flight-near"><span>NEARBY OBSERVATIONS · ±30 MIN</span>${near.map(item=>`<div>${escape(item.title)} <small>${escape(dateTime(item.observedAt))}</small></div>`).join('')}<p>Timing suggests what to inspect; it does not prove causation.</p></div>`:''}</div>`;
     $('flightExport')?.addEventListener('click',()=>{const data={...event,archiveGeneratedAt:archive?.generatedAt,liveCheckAt:liveUpdatedAt,interpretation:note(event),verification:'Public API observation; not onchain proof'};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download=`metric-atlas-evidence-${event.id}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});

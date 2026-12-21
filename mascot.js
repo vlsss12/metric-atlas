@@ -23,12 +23,13 @@ function mascotMoney(value) {
 }
 function updateMascotStat() {
   mascotStatLabel.textContent = mascotLabels[mascotKey];
-  mascotStatValue.textContent = !mascotData ? 'Loading…' : mascotKey === 'pools' ? new Intl.NumberFormat('en-US').format(mascotData.pools) : mascotMoney(mascotData[mascotKey]);
+  mascotStatValue.textContent = !mascotData ? (mascotDataError?'—':'Loading…') : mascotKey === 'pools' ? new Intl.NumberFormat('en-US').format(mascotData.pools) : mascotMoney(mascotData[mascotKey]);
   mascotStatFreshness.textContent = mascotDataError ? 'LIVE DATA UNAVAILABLE · RETRYING' : mascotData?.updatedAt ? 'LIVE · UPDATED ' + new Date(mascotData.updatedAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : 'CONNECTING TO LIVE DATA';
 }
 function activateMascotNode(key, manual = false) {
   mascotKey = key;
   mascotIndex = mascotOrder.indexOf(key);
+  mascotStat.classList.toggle('manual',manual);
   if (manual) mascotManualUntil = Date.now() + 18000;
   clearTimeout(mascotTapTimer);
   clearTimeout(mascotFinishTimer);
