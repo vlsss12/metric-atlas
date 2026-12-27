@@ -62,51 +62,90 @@ def request_json(url, payload=None):
             time.sleep(2 ** attempt)
 
 
-def pool_pass(query):
+def pool_pass(query, chain_id=None):
+    endpoint = API + (f"/{chain_id}" if chain_id is not None else "") + "/metadata"
     results = []
     offset = 0
     expected = None
     for _ in range(100):
         params = {**query, "count": 500, "offset": offset, "include24h": "true"}
-        url = API + "/metadata?" + urllib.parse.urlencode(params)
+        url = endpoint + "?" + urllib.parse.urlencode(params)
         page = request_json(url)
         if not isinstance(page, dict) or not isinstance(page.get("data"), list):
             raise ValueError("Invalid metadata page")
         results.extend(page["data"])
         page_total = page.get("total")
-        if not isinstance(page_total, int) or page_total < 0 or (expected is not None and page_total != expected):
+        if type(page_total) is not int or page_total < 0 or (expected is not None and page_total != expected):
             raise ValueError("Metadata pool count changed during pagination")
         expected = page_total
         nxt = page.get("nextOffset")
         if nxt is None:
             return results, expected
-        if not isinstance(nxt, int) or nxt <= offset or not page["data"]:
+        if type(nxt) is not int or nxt != len(results) or not page["data"]:
             raise ValueError("Invalid metadata cursor")
         offset = nxt
     raise ValueError("Metadata page limit reached")
 
 
-def pool_universe(query, alternate):
-    last_error = None
-    for sort in (query, alternate, query):
+def verified_pass(query, chain_id=None):
+    rows, expected = pool_pass(query, chain_id)
+    found = {}
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("chain"), str):
+            raise ValueError("Invalid metadata row")
+        chain = row["chain"]
+        if chain not in CHAIN_IDS:
+            raise ValueError(f"Unmapped metadata chains: {chain}")
+        if chain_id is not None and CHAIN_IDS[chain] != chain_id:
+            raise ValueError(f"Unexpected chain {chain} in chain {chain_id} response")
+        key = pool_key(row)
+        if not key:
+            raise ValueError(f"Invalid pool address on {chain}")
+        found[key] = row
+    if len(rows) != expected or len(found) != expected:
+        raise ValueError(f"Incomplete metadata pass: {len(found)} unique of {expected} ({len(rows)} rows)")
+    return found
+
+
+def by_creation(query, order):
+    # Only per-chain endpoints support created. New pools append to an
+    # ascending scan instead of displacing existing rows between offsets.
+    pools = {}
+    for chain_id in CHAIN_IDS.values():
+        pools.update(verified_pass({**query, "sortBy": "created", "sortOrder": order}, chain_id))
+
+    # A new unconfigured chain must not silently disappear from the archive.
+    params = urllib.parse.urlencode({**query, "count": 1, "offset": 0})
+    page = request_json(API + "/metadata?" + params)
+    total = page.get("total") if isinstance(page, dict) else None
+    if type(total) is not int or len(pools) != total:
+        raise ValueError(f"Chain totals disagree: {len(pools)} unique vs {total} across all chains")
+    return pools
+
+
+def pool_universe(query):
+    # Every retry starts a new pass. Never fill gaps with older observations.
+    errors = []
+    for order in ("asc", "desc", None):
         try:
-            rows, expected = pool_pass(sort)
-            unknown = sorted({str(p.get("chain")) for p in rows if p.get("chain") not in CHAIN_IDS})
-            if unknown:
-                raise ValueError("Unmapped metadata chains: " + ", ".join(unknown))
-            found = {pool_key(pool): pool for pool in rows if pool_key(pool)}
-            if len(rows) == expected == len(found):
-                return found
-            last_error = ValueError(f"Incomplete metadata pass: {len(found)} unique of {expected}")
-        except (ValueError, urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
-            last_error = exc
-    raise ValueError(f"No complete metadata pass for {query}: {last_error}; archive state was not advanced") from last_error
+            if order:
+                pools = by_creation(query, order)
+            else:
+                pools = verified_pass({**query, "sortBy": "tvl"})
+            if not pools and not query.get("blacklistedOnly"):
+                raise ValueError("Empty regular pool list")
+            return pools
+        except (ValueError, urllib.error.URLError, TimeoutError) as exc:
+            reason = f"{order or 'cross-chain'}: {exc}"
+            errors.append(reason)
+            print(f"Rejected metadata pass {query} ({reason})", file=sys.stderr)
+    raise ValueError(f"No complete metadata pass for {query}: {' / '.join(errors)}; archive state was not advanced")
 
 
 def pool_key(pool):
     address = str(pool.get("poolAddress") or "").lower()
     chain_id = CHAIN_IDS.get(pool.get("chain"))
-    if not chain_id or len(address) != 42 or not address.startswith("0x"):
+    if not chain_id or len(address) != 42 or not address.startswith("0x") or any(c not in "0123456789abcdef" for c in address[2:]):
         return None
     return f"{chain_id}:{address}"
 
@@ -265,8 +304,10 @@ def main():
         regular = {pool_key(p): p for p in regular_rows if pool_key(p)}
         excluded = {pool_key(p): p for p in excluded_rows if pool_key(p)}
     else:
-        regular = pool_universe({"minTvlFiat": 0, "sortBy": "volume30d"}, {"minTvlFiat": 0, "sortBy": "tvl"})
-        excluded = pool_universe({"blacklistedOnly": "true"}, {"blacklistedOnly": "true", "sortBy": "volume30d"})
+        regular = pool_universe({"minTvlFiat": 0})
+        excluded = pool_universe({"blacklistedOnly": "true"})
+        if regular.keys() & excluded.keys():
+            raise ValueError("Listing changed during collection: pool in both regular and excluded lists")
     pool_rows = {**regular, **excluded}
     probe_rows = {key: {**normalize(pool, key in excluded), "_volume24h": (pool.get("analytics24h") or {}).get("volumeFiat") or 0} for key, pool in pool_rows.items()}
     quotes, failures = ({}, []) if args.no_quotes else quote_states(probe_rows)
